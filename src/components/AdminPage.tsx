@@ -87,6 +87,21 @@ type AdminTab = 'produits' | 'articles' | 'admins' | 'commandes' | 'parametres';
 const SILHOUETTES: SilhouetteType[] = ['Sac à main', 'Sac ordinateur'];
 const STATUS_OPTIONS: OrderStatus[] = ['en_attente', 'confirmee', 'expediee', 'livree'];
 
+async function parseApiJson<T>(resp: Response): Promise<T> {
+  const rawText = await resp.text();
+  if (!rawText) {
+    return {} as T;
+  }
+  try {
+    return JSON.parse(rawText) as T;
+  } catch {
+    const cleaned = rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+    throw new Error(
+      `Le serveur API n’a pas renvoyé de JSON (HTTP ${resp.status})${cleaned ? ` : ${cleaned}` : ''}.`,
+    );
+  }
+}
+
 export function AdminPage({
   user,
   authReady,
@@ -194,9 +209,9 @@ export function AdminPage({
   // Check server status for Super Admin code setup
   useEffect(() => {
     let active = true;
-    void fetch('/api/admin/status')
-      .then((res) => res.json())
-      .then((data: { envConfigured?: boolean; needsBootstrap?: boolean }) => {
+    void fetch('/api/admin/status', { headers: { Accept: 'application/json' } })
+      .then((res) => parseApiJson<{ envConfigured?: boolean; needsBootstrap?: boolean }>(res))
+      .then((data) => {
         if (!active) return;
         setEnvConfigured(Boolean(data.envConfigured));
         setNeedsBootstrap(Boolean(data.needsBootstrap));
@@ -266,13 +281,13 @@ export function AdminPage({
       const firebaseIdToken = await user.getIdToken();
       const resp = await fetch('/api/admin/bootstrap', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
           code: bootstrapCode.trim(),
           firebaseIdToken,
         }),
       });
-      const data = (await resp.json()) as Partial<AdminRoleSession> & { error?: string };
+      const data = await parseApiJson<Partial<AdminRoleSession> & { error?: string }>(resp);
       if (!resp.ok || !data.token || !data.role || !data.user) {
         setAuthError(data.error || 'Initialisation impossible.');
         return;
@@ -318,13 +333,15 @@ export function AdminPage({
 
       const resp = await fetch('/api/admin/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = (await resp.json()) as Partial<AdminRoleSession> & {
-        error?: string;
-        needsBootstrap?: boolean;
-      };
+      const data = await parseApiJson<
+        Partial<AdminRoleSession> & {
+          error?: string;
+          needsBootstrap?: boolean;
+        }
+      >(resp);
       if (data.needsBootstrap) {
         setNeedsBootstrap(true);
       }
@@ -772,11 +789,12 @@ export function AdminPage({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'application/json',
           Authorization: `Bearer ${roleSession.token}`,
         },
         body: JSON.stringify({ password: newAdminPassword.trim() }),
       });
-      const hashData = (await hashResp.json()) as { passwordHash?: string; error?: string };
+      const hashData = await parseApiJson<{ passwordHash?: string; error?: string }>(hashResp);
       if (!hashResp.ok || !hashData.passwordHash) {
         setFeedback(hashData.error || 'Erreur lors du chiffrement du mot de passe.');
         return;

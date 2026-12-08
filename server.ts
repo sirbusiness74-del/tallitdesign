@@ -39,7 +39,10 @@ interface StaffDocRecord {
 }
 
 const ROOT_ADMIN_EMAIL = 'mahamadousiradji7496@gmail.com';
-const PORT = 3000;
+const PORT =
+  process.env.NODE_ENV === 'production' && !process.env.NGINX_PORT
+    ? Number(process.env.PORT || 3000)
+    : 3000;
 
 const firebaseConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
 const firebaseConfig = JSON.parse(
@@ -524,37 +527,43 @@ async function startServer() {
     requireAdminUploadAuth,
     express.json({ limit: '1mb' }),
     async (req, res) => {
-      const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
-      const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : '';
-      const dataBase64 =
-        typeof req.body?.dataBase64 === 'string'
-          ? req.body.dataBase64.replace(/\s+/g, '')
-          : '';
-      if (
-        !/^[a-zA-Z0-9_-]{3,64}$/.test(id) ||
-        !ALLOWED_MEDIA_MIME.has(mimeType) ||
-        !dataBase64 ||
-        !/^[A-Za-z0-9+/=]+$/.test(dataBase64)
-      ) {
-        res.status(400).json({ error: 'Données média invalides.' });
-        return;
+      try {
+        const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+        const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : '';
+        const dataBase64 =
+          typeof req.body?.dataBase64 === 'string'
+            ? req.body.dataBase64.replace(/\s+/g, '')
+            : '';
+        if (
+          !/^[a-zA-Z0-9_-]{3,64}$/.test(id) ||
+          !ALLOWED_MEDIA_MIME.has(mimeType) ||
+          !dataBase64 ||
+          !/^[A-Za-z0-9+/=]+$/.test(dataBase64)
+        ) {
+          res.status(400).json({ error: 'Données média invalides.' });
+          return;
+        }
+        const buffer = Buffer.from(dataBase64, 'base64');
+        if (buffer.length < 16 || buffer.length > 500 * 1024) {
+          res.status(400).json({ error: 'Taille média hors limite.' });
+          return;
+        }
+        setMediaCacheEntry(id, { mimeType, buffer });
+        const binPath = path.resolve(uploadsDir, `${id}.bin`);
+        const metaPath = path.resolve(uploadsDir, `${id}.json`);
+        if (
+          binPath.startsWith(uploadsDir + path.sep) &&
+          metaPath.startsWith(uploadsDir + path.sep)
+        ) {
+          void fs.promises.writeFile(binPath, buffer).catch(() => {});
+          void fs.promises.writeFile(metaPath, JSON.stringify({ mimeType })).catch(() => {});
+        }
+        res.json({ ok: true, url: `/api/media/${id}` });
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Erreur interne du cache média.',
+        });
       }
-      const buffer = Buffer.from(dataBase64, 'base64');
-      if (buffer.length < 16 || buffer.length > 500 * 1024) {
-        res.status(400).json({ error: 'Taille média hors limite.' });
-        return;
-      }
-      setMediaCacheEntry(id, { mimeType, buffer });
-      const binPath = path.resolve(uploadsDir, `${id}.bin`);
-      const metaPath = path.resolve(uploadsDir, `${id}.json`);
-      if (
-        binPath.startsWith(uploadsDir + path.sep) &&
-        metaPath.startsWith(uploadsDir + path.sep)
-      ) {
-        void fs.promises.writeFile(binPath, buffer).catch(() => {});
-        void fs.promises.writeFile(metaPath, JSON.stringify({ mimeType })).catch(() => {});
-      }
-      res.json({ ok: true, url: `/api/media/${id}` });
     },
   );
 
@@ -634,14 +643,20 @@ async function startServer() {
     },
   );
 
-  app.use(express.json({ limit: '64kb' }));
+  app.use('/api', express.json({ limit: '64kb' }));
 
   app.get('/api/admin/status', (_req, res) => {
-    const envConfigured = getConfiguredSuperCode().length > 0;
-    res.json({
-      envConfigured,
-      needsBootstrap: !envConfigured && !claimedSuperCodeHash,
-    });
+    try {
+      const envConfigured = getConfiguredSuperCode().length > 0;
+      res.json({
+        envConfigured,
+        needsBootstrap: !envConfigured && !claimedSuperCodeHash,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Erreur de statut serveur.',
+      });
+    }
   });
 
   app.post('/api/admin/bootstrap', async (req, res) => {
@@ -707,7 +722,9 @@ async function startServer() {
 
   app.post('/api/admin/login', async (req, res) => {
     try {
-      const mode = req.body?.mode;
+      const mode =
+        req.body?.mode ||
+        (typeof req.body?.code === 'string' && !req.body?.email ? 'super_admin' : undefined);
       const firebaseIdToken =
         typeof req.body?.firebaseIdToken === 'string' ? req.body.firebaseIdToken.trim() : '';
 
@@ -855,32 +872,67 @@ async function startServer() {
   });
 
   app.post('/api/admin/hash-password', requireAdminRole('super_admin'), (req, res) => {
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (password.length < 4 || password.length > 128) {
-      res.status(400).json({
-        error: 'Le mot de passe doit contenir entre 4 et 128 caractères.',
+    try {
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (password.length < 4 || password.length > 128) {
+        res.status(400).json({
+          error: 'Le mot de passe doit contenir entre 4 et 128 caractères.',
+        });
+        return;
+      }
+      res.json({ passwordHash: hashSecret(password) });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Erreur lors du chiffrement.',
       });
-      return;
     }
-    res.json({ passwordHash: hashSecret(password) });
   });
 
   app.post('/api/admin/session/verify', (req, res) => {
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) {
-      res.status(401).json({ valid: false });
-      return;
+    try {
+      const header = req.headers.authorization;
+      if (!header || !header.startsWith('Bearer ')) {
+        res.status(401).json({ valid: false, error: 'Jeton manquant.' });
+        return;
+      }
+      const session = verifySessionToken(header.slice('Bearer '.length).trim());
+      if (!session) {
+        res.status(401).json({ valid: false, error: 'Session expirée ou invalide.' });
+        return;
+      }
+      res.json({
+        valid: true,
+        role: session.role,
+        user: { nom: session.nom, email: session.email, role: session.role },
+      });
+    } catch (err) {
+      res.status(500).json({
+        valid: false,
+        error: err instanceof Error ? err.message : 'Erreur de vérification de session.',
+      });
     }
-    const session = verifySessionToken(header.slice('Bearer '.length).trim());
-    if (!session) {
-      res.status(401).json({ valid: false });
-      return;
+  });
+
+  // Never let unmatched /api/* requests fall through to HTML SPA fallback
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Route API introuvable.' });
+  });
+
+  // Never let Express middleware/parser errors on /api/* return HTML
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const status =
+      typeof (err as { status?: number })?.status === 'number'
+        ? (err as { status: number }).status
+        : 500;
+    const message =
+      err instanceof SyntaxError
+        ? 'Requête JSON invalide.'
+        : err instanceof Error && err.message
+          ? err.message
+          : 'Erreur interne de l’API.';
+    if (!res.headersSent) {
+      res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
     }
-    res.json({
-      valid: true,
-      role: session.role,
-      user: { nom: session.nom, email: session.email, role: session.role },
-    });
   });
 
   if (process.env.NODE_ENV !== 'production') {
