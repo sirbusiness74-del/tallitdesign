@@ -1,0 +1,439 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Article de maroquinerie Maison TALLIT de la collection Héritage Zinder.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifiant unique du modèle."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nom du modèle."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Sac à main", "Sac ordinateur"],
+          "description": "Type de pièce."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Pour Elle", "Pour Lui"],
+          "description": "Catégorie de la collection."
+        },
+        "priceFcfa": {
+          "type": "integer",
+          "description": "Prix en FCFA."
+        },
+        "colorsLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Libellé des coloris disponibles."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Sous-titre descriptif."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500,
+          "description": "Histoire patrimoniale du modèle."
+        },
+        "sku": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Code d'authentification."
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Chemin ou URL de la photographie."
+        },
+        "colorVariants": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Variantes couleurs et photos regroupées (max 8 entrées) encodées en JSON compact."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Horodatage serveur de mise à jour."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "category",
+        "priceFcfa",
+        "colorsLabel",
+        "subtitle",
+        "description",
+        "sku",
+        "image",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Compte utilisateur et administrateur Maison TALLIT (nom, email, mot de passe haché, rôle super_admin, admin ou client).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "passwordHash": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 256
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "admin", "client"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Article éditorial ou récit patrimonial publié depuis l'administration Maison TALLIT.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Patrimoine", "Savoir-faire", "Collection", "Événement"]
+        },
+        "excerpt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 280
+        },
+        "content": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 4000
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "category",
+        "excerpt",
+        "content",
+        "authorName",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AtelierSetting": {
+      "title": "AtelierSetting",
+      "description": "Paramètres généraux de l'atelier (réservés au Super Admin) et état du catalogue.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "atelierName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "supportEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "supportPhone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32
+        },
+        "announcement": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "ordersEnabled": {
+          "type": "boolean"
+        },
+        "deletedBuiltInIds": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Commande client enregistrée dans Firestore.",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^TZ-[0-9]{4,8}$"
+        },
+        "customerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32
+        },
+        "address": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cod", "mobile"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["en_attente", "confirmee", "expediee", "livree"]
+        },
+        "totalFcfa": {
+          "type": "integer"
+        },
+        "itemCount": {
+          "type": "integer"
+        },
+        "itemsSummary": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "customerId",
+        "customerName",
+        "phone",
+        "address",
+        "city",
+        "paymentMethod",
+        "status",
+        "totalFcfa",
+        "itemCount",
+        "itemsSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Ligne d'article rattachée à une commande parente.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "colorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "unitPriceFcfa": {
+          "type": "integer"
+        },
+        "customerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "productId",
+        "productName",
+        "colorName",
+        "quantity",
+        "unitPriceFcfa",
+        "customerId"
+      ]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Document d'identification administrateur.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "grantedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Photographie produit ou article compressée servie via /api/media/{mediaId}.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "image/gif"]
+        },
+        "dataBase64": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 400000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "mimeType", "dataBase64", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalogue public Maison TALLIT géré par Super Admin et Admin Simple."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Articles éditoriaux publiés par Super Admin et Admin Simple."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Utilisateurs et comptes administrateurs (nom, email, passwordHash, role: super_admin | admin | client)."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AtelierSetting" },
+      "description": "Paramètres atelier (Super Admin) et état de suppression des modèles intégrés."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Commandes clients avec PII protégée par propriétaire ou Super Admin."
+    },
+    "/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Sous-collection des articles d'une commande liée atomiquement au parent."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Registre hérité des administrateurs autorisés."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Images administrateur persistantes servies sur le site via /api/media/{mediaId}."
+    }
+  }
+}

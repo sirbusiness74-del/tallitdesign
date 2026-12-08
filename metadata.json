@@ -1,0 +1,8 @@
+{
+  "name": "Maison TALLIT — Héritage Zinder",
+  "description": "Maison TALLIT — Artisanat patrimonial nigérien fondé par Aichatou Mahaman. Collection Héritage Zinder : sacs en cuir brodés, éditions maîtrisées.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
