@@ -87,11 +87,20 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             </a>
           )}
 
-          <div className="pt-2">
+          <div className="pt-2 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                this.setState({ hasError: false, message: '', isQuotaError: false })
+              }
+              className="px-5 py-2.5 text-xs font-medium bg-[#1A1410] text-[#FAF7F2] rounded-md hover:bg-[#9E7B42] transition-colors cursor-pointer"
+            >
+              Réessayer
+            </button>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 text-xs font-medium bg-[#1A1410] text-[#FAF7F2] rounded-md hover:bg-[#9E7B42] transition-colors cursor-pointer"
+              className="px-5 py-2.5 text-xs font-medium bg-white border border-[#1A1410]/20 text-[#1A1410] rounded-md hover:bg-[#FAF7F2] transition-colors cursor-pointer"
             >
               Recharger la boutique
             </button>

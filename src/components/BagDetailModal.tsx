@@ -9,7 +9,7 @@ import {
   buildWhatsappOrderUrl,
   formatFcfa,
 } from '../data/collections';
-import { resolveMediaSrc } from '../utils/imageUpload';
+import { handleMediaImageError, resolveMediaSrc } from '../utils/imageUpload';
 import { BagSilhouetteIcon } from './BagSilhouetteIcon';
 
 interface BagDetailModalProps {
@@ -140,19 +140,14 @@ export function BagDetailModal({
                     src={resolveMediaSrc(selectedColor.image || bag.image)}
                     alt={`${bag.imageAlt} — ${selectedColor.name}`}
                     onError={(e) => {
-                      const img = e.currentTarget;
-                      const stage = img.dataset.fallbackStage || '';
-                      if (stage === '' && bag.image && bag.image !== selectedColor.image) {
-                        img.dataset.fallbackStage = 'bag';
-                        img.src = resolveMediaSrc(bag.image);
-                        return;
-                      }
-                      if (stage !== 'builtin') {
-                        img.dataset.fallbackStage = 'builtin';
-                        img.src =
-                          BAG_COLLECTION.find((b) => b.id === bag.id)?.image ||
-                          '/assets/tallit/damagaram.jpeg';
-                      }
+                      const fallback =
+                        BAG_COLLECTION.find((b) => b.id === bag.id)?.image ||
+                        '/assets/tallit/damagaram.jpeg';
+                      handleMediaImageError(
+                        e.currentTarget,
+                        selectedColor.image || bag.image,
+                        fallback,
+                      );
                     }}
                     style={{
                       transform: `scale(${activePreset.scale})`,
@@ -203,13 +198,10 @@ export function BagDetailModal({
                               src={resolveMediaSrc(thumbSrc)}
                               alt={`${bag.name} — ${cw.name}`}
                               onError={(e) => {
-                                const img = e.currentTarget;
-                                if (img.dataset.fallbackStage !== 'builtin') {
-                                  img.dataset.fallbackStage = 'builtin';
-                                  img.src =
-                                    BAG_COLLECTION.find((b) => b.id === bag.id)?.image ||
-                                    '/assets/tallit/damagaram.jpeg';
-                                }
+                                const fallback =
+                                  BAG_COLLECTION.find((b) => b.id === bag.id)?.image ||
+                                  '/assets/tallit/damagaram.jpeg';
+                                handleMediaImageError(e.currentTarget, thumbSrc, fallback);
                               }}
                               style={{ filter: applyCssFilter ? cw.filterCss : 'none' }}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"

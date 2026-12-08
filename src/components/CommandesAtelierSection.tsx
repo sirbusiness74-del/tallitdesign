@@ -10,6 +10,7 @@ import {
   Package,
   RefreshCw,
   Save,
+  X,
 } from 'lucide-react';
 import { BagProduct, formatFcfa } from '../data/collections';
 import {
@@ -21,6 +22,7 @@ import {
   seedCatalogToFirestore,
   subscribeAdminOrders,
   subscribeMyOrders,
+  toFriendlyDatabaseErrorMessage,
   updateOrderStatusInFirestore,
   updateProductInFirestore,
 } from '../services/firestoreShop';
@@ -35,7 +37,6 @@ interface CommandesAtelierSectionProps {
   onCatalogUpdated: (nextProducts: BagProduct[]) => void;
   onEnterBoutique: () => void;
   onOpenAdmin?: () => void;
-  onFatalError: (err: Error) => void;
 }
 
 const STATUS_OPTIONS: OrderStatus[] = ['en_attente', 'confirmee', 'expediee', 'livree'];
@@ -50,7 +51,6 @@ export function CommandesAtelierSection({
   onCatalogUpdated,
   onEnterBoutique,
   onOpenAdmin,
-  onFatalError,
 }: CommandesAtelierSectionProps) {
   const [myOrders, setMyOrders] = useState<FirestoreOrder[]>([]);
   const [adminOrders, setAdminOrders] = useState<FirestoreOrder[]>([]);
@@ -62,6 +62,8 @@ export function CommandesAtelierSection({
   const [loadingItemsId, setLoadingItemsId] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [sectionError, setSectionError] = useState('');
+  const [retryTick, setRetryTick] = useState(0);
   const [statusFeedback, setStatusFeedback] = useState('');
   const [seedingCatalog, setSeedingCatalog] = useState(false);
   const [savingProductId, setSavingProductId] = useState<string | null>(null);
@@ -93,25 +95,33 @@ export function CommandesAtelierSection({
       setMyOrders([]);
       return;
     }
+    setSectionError('');
     const unsub = subscribeMyOrders(
       user.uid,
-      (orders) => setMyOrders(orders),
-      onFatalError,
+      (orders) => {
+        setMyOrders(orders);
+        setSectionError('');
+      },
+      (err) => setSectionError(toFriendlyDatabaseErrorMessage(err)),
     );
     return unsub;
-  }, [authReady, user?.uid, user?.emailVerified, onFatalError]);
+  }, [authReady, user?.uid, user?.emailVerified, retryTick]);
 
   useEffect(() => {
     if (!authReady || !user?.uid || !isAdmin) {
       setAdminOrders([]);
       return;
     }
+    setSectionError('');
     const unsub = subscribeAdminOrders(
-      (orders) => setAdminOrders(orders),
-      onFatalError,
+      (orders) => {
+        setAdminOrders(orders);
+        setSectionError('');
+      },
+      (err) => setSectionError(toFriendlyDatabaseErrorMessage(err)),
     );
     return unsub;
-  }, [authReady, user?.uid, isAdmin, onFatalError]);
+  }, [authReady, user?.uid, isAdmin, retryTick]);
 
   const handleLogin = async () => {
     setAuthBusy(true);
@@ -138,11 +148,12 @@ export function CommandesAtelierSection({
     if (itemsByOrder[order.id]) return;
 
     setLoadingItemsId(order.id);
+    setSectionError('');
     try {
       const items = await fetchOrderItems(order.id, order.customerId, isAdmin);
       setItemsByOrder((prev) => ({ ...prev, [order.id]: items }));
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setSectionError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setLoadingItemsId(null);
     }
@@ -150,24 +161,26 @@ export function CommandesAtelierSection({
 
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
     setStatusFeedback('');
+    setSectionError('');
     try {
       await updateOrderStatusInFirestore(orderId, nextStatus);
       setStatusFeedback(`Statut mis à jour : ${ORDER_STATUS_LABELS[nextStatus]}.`);
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setSectionError(toFriendlyDatabaseErrorMessage(err));
     }
   };
 
   const handleSeedCatalog = async () => {
     setSeedingCatalog(true);
     setStatusFeedback('');
+    setSectionError('');
     try {
       await seedCatalogToFirestore(products);
       setStatusFeedback(
         `Les ${products.length} modèles Héritage — Zinder ont été synchronisés dans Firestore.`,
       );
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setSectionError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setSeedingCatalog(false);
     }
@@ -187,12 +200,13 @@ export function CommandesAtelierSection({
 
     setSavingProductId(bag.id);
     setStatusFeedback('');
+    setSectionError('');
     try {
       await updateProductInFirestore(updated);
       onCatalogUpdated(products.map((p) => (p.id === bag.id ? updated : p)));
       setStatusFeedback(`Modèle ${bag.name} mis à jour dans la base de données.`);
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setSectionError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setSavingProductId(null);
     }
@@ -336,6 +350,36 @@ export function CommandesAtelierSection({
               <div className="flex items-center gap-2 px-4 py-3 rounded-lg bg-[#EFE8DC] border border-[#9E7B42]/40 text-xs font-medium text-[#1A1410]">
                 <CheckCircle2 className="w-4 h-4 text-[#9E7B42] shrink-0" />
                 <span>{statusFeedback}</span>
+              </div>
+            )}
+
+            {sectionError && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg bg-[#8B3A2B]/10 border border-[#8B3A2B]/35 text-xs font-medium text-[#8B3A2B]"
+              >
+                <span>{sectionError}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSectionError('');
+                      setRetryTick((t) => t + 1);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#1A1410] text-[#FAF7F2] hover:bg-[#9E7B42] transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Réessayer</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSectionError('')}
+                    aria-label="Fermer le message d’erreur"
+                    className="p-1 text-[#8B3A2B] hover:opacity-75 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             )}
 

@@ -3,8 +3,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
-import type { Request, Response, NextFunction } from 'express';
+import type { Express, Request, Response, NextFunction } from 'express';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -44,10 +45,26 @@ const PORT =
     ? Number(process.env.PORT || 3000)
     : 3000;
 
-const firebaseConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-const firebaseConfig = JSON.parse(
-  fs.readFileSync(firebaseConfigPath, 'utf8'),
-) as FirebaseAppletConfig;
+function loadFirebaseConfig(): FirebaseAppletConfig {
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'firebase-applet-config.json'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return JSON.parse(fs.readFileSync(candidate, 'utf8')) as FirebaseAppletConfig;
+    }
+  }
+  return {
+    projectId: process.env.VITE_FIREBASE_PROJECT_ID || 'disco-catfish-vbcxw',
+    apiKey: process.env.VITE_FIREBASE_API_KEY || '',
+    firestoreDatabaseId:
+      process.env.VITE_FIREBASE_DATABASE_ID ||
+      'ai-studio-maisontallithrit-45bbbbd1-ce79-4f87-9dd3-3b5c0a2afa3d',
+  };
+}
+
+const firebaseConfig = loadFirebaseConfig();
 
 const adminStatePath = path.join(os.tmpdir(), 'maison-tallit-admin-state.json');
 
@@ -369,8 +386,25 @@ async function requireAdminUploadAuth(req: AuthedRequest, res: Response, next: N
   res.status(401).json({ error: 'Session expirée ou invalide. Veuillez vous reconnecter.' });
 }
 
-const uploadsDir = path.resolve(process.cwd(), 'public', 'assets', 'uploads');
-fs.mkdirSync(uploadsDir, { recursive: true });
+function resolveWritableUploadsDir(): string {
+  const preferred = process.env.VERCEL
+    ? path.join(os.tmpdir(), 'maison-tallit-uploads')
+    : path.resolve(process.cwd(), 'public', 'assets', 'uploads');
+  try {
+    fs.mkdirSync(preferred, { recursive: true });
+    return preferred;
+  } catch {
+    const fallback = path.join(os.tmpdir(), 'maison-tallit-uploads');
+    try {
+      fs.mkdirSync(fallback, { recursive: true });
+    } catch {
+      // Ignore if tmpfs is unavailable; memory cache + Firestore still serve media
+    }
+    return fallback;
+  }
+}
+
+const uploadsDir = resolveWritableUploadsDir();
 
 function detectImageExtension(buf: Buffer): 'jpg' | 'png' | 'webp' | 'gif' | null {
   if (buf.length < 12) return null;
@@ -441,8 +475,11 @@ async function fetchMediaFromFirestoreRest(id: string): Promise<CachedMediaEntry
   return { mimeType, buffer };
 }
 
-async function startServer() {
+export async function createServerApp(options?: {
+  serveFrontend?: boolean;
+}): Promise<Express> {
   const app = express();
+  const serveFrontend = options?.serveFrontend !== false;
 
   app.use(
     '/assets/uploads',
@@ -935,27 +972,33 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.use('/assets', (_req, res) => {
-      res.status(404).end();
-    });
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+  if (serveFrontend) {
+    if (process.env.NODE_ENV !== 'production') {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      app.use(express.static(distDir));
+      app.use('/assets', (_req, res) => {
+        res.status(404).end();
+      });
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Maison TALLIT server listening on http://0.0.0.0:${PORT}`);
-  });
+  return app;
 }
 
-void startServer();
+if (!process.env.VERCEL) {
+  void createServerApp({ serveFrontend: true }).then((app) => {
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Maison TALLIT server listening on http://0.0.0.0:${PORT}`);
+    });
+  });
+}

@@ -20,17 +20,23 @@ import {
   Upload,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import {
   BAG_COLLECTION,
   BagProduct,
   CATEGORY_LIST,
   ColorwayOption,
+  MAISON_PHOTO_URL,
   ProductCategory,
   SilhouetteType,
   formatFcfa,
 } from '../data/collections';
-import { resolveMediaSrc, uploadPersistentAdminImage } from '../utils/imageUpload';
+import {
+  handleMediaImageError,
+  resolveMediaSrc,
+  uploadPersistentAdminImage,
+} from '../utils/imageUpload';
 import {
   ARTICLE_CATEGORIES,
   ArticleCategory,
@@ -52,6 +58,7 @@ import {
   saveAtelierSettingsInFirestore,
   seedCatalogToFirestore,
   subscribeAdminOrders,
+  toFriendlyDatabaseErrorMessage,
   updateArticleInFirestore,
   updateOrderStatusInFirestore,
   updateProductInFirestore,
@@ -79,7 +86,6 @@ interface AdminPageProps {
   onCatalogUpdated: (nextProducts: BagProduct[]) => void;
   onArticlesUpdated: (nextArticles: ArticleRecord[]) => void;
   onEnterBoutique: () => void;
-  onFatalError: (err: Error) => void;
 }
 
 type AdminTab = 'produits' | 'articles' | 'admins' | 'commandes' | 'parametres';
@@ -114,7 +120,6 @@ export function AdminPage({
   onCatalogUpdated,
   onArticlesUpdated,
   onEnterBoutique,
-  onFatalError,
 }: AdminPageProps) {
   const [loginMode, setLoginMode] = useState<StaffRole>('super_admin');
   const [superCode, setSuperCode] = useState('');
@@ -196,6 +201,8 @@ export function AdminPage({
   const [atelierSettings, setAtelierSettings] = useState<AtelierSettingsRecord | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [seedingCatalog, setSeedingCatalog] = useState(false);
+  const [staffLoadError, setStaffLoadError] = useState('');
+  const [staffRetryTick, setStaffRetryTick] = useState(0);
 
   const isSuperAdmin = roleSession?.role === 'super_admin';
 
@@ -229,25 +236,27 @@ export function AdminPage({
     if (!user?.uid || !user.emailVerified || roleSession?.role !== 'super_admin') {
       setStaffUsers([]);
       setOrders([]);
+      setStaffLoadError('');
       return;
     }
 
+    setStaffLoadError('');
     setLoadingStaff(true);
     void fetchAdminUsersFromFirestore()
       .then((list) => setStaffUsers(list))
-      .catch((err) => onFatalError(err instanceof Error ? err : new Error(String(err))))
+      .catch((err) => setStaffLoadError(toFriendlyDatabaseErrorMessage(err)))
       .finally(() => setLoadingStaff(false));
 
     void fetchAtelierSettingsFromFirestore()
       .then((cfg) => setAtelierSettings(cfg))
-      .catch((err) => onFatalError(err instanceof Error ? err : new Error(String(err))));
+      .catch((err) => setStaffLoadError(toFriendlyDatabaseErrorMessage(err)));
 
     const unsubOrders = subscribeAdminOrders(
       (list) => setOrders(list),
-      onFatalError,
+      (err) => setStaffLoadError(toFriendlyDatabaseErrorMessage(err)),
     );
     return unsubOrders;
-  }, [user?.uid, user?.emailVerified, roleSession?.role, onFatalError]);
+  }, [user?.uid, user?.emailVerified, roleSession?.role, staffRetryTick]);
 
   const handleGoogleConnect = async () => {
     setAuthBusy(true);
@@ -476,12 +485,7 @@ export function AdminPage({
       setShowAddProductForm(false);
       setFeedback(`Produit « ${created.name} » ajouté à la boutique.`);
     } catch (err) {
-      const errorObj = err instanceof Error ? err : new Error(String(err));
-      if (errorObj.message.startsWith('{')) {
-        onFatalError(errorObj);
-      } else {
-        setUploadError(errorObj.message);
-      }
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setProdBusy(false);
     }
@@ -564,12 +568,7 @@ export function AdminPage({
       setEditDraft(null);
       setFeedback(`Produit « ${updated.name} » mis à jour sur le site.`);
     } catch (err) {
-      const errorObj = err instanceof Error ? err : new Error(String(err));
-      if (errorObj.message.startsWith('{')) {
-        onFatalError(errorObj);
-      } else {
-        setUploadError(errorObj.message);
-      }
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setProdBusy(false);
     }
@@ -649,7 +648,7 @@ export function AdminPage({
         `${targets.length} modèle(s) regroupé(s) dans « ${updatedPrimary.name} » (${updatedPrimary.colorways.length} couleurs/vues visibles dans Détails).`,
       );
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setProdBusy(false);
     }
@@ -658,13 +657,14 @@ export function AdminPage({
   const handleDeleteProduct = async (productId: string) => {
     setProdBusy(true);
     setFeedback('');
+    setUploadError('');
     try {
       await deleteProductFromFirestore(productId);
       onCatalogUpdated(products.filter((p) => p.id !== productId));
       setConfirmDeleteProdId(null);
       setFeedback('Produit supprimé de la boutique.');
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setProdBusy(false);
     }
@@ -693,12 +693,7 @@ export function AdminPage({
       setArtImage('');
       setFeedback(`Article « ${created.title} » publié dans La Maison.`);
     } catch (err) {
-      const errorObj = err instanceof Error ? err : new Error(String(err));
-      if (errorObj.message.startsWith('{')) {
-        onFatalError(errorObj);
-      } else {
-        setUploadError(errorObj.message);
-      }
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setArtBusy(false);
     }
@@ -747,12 +742,7 @@ export function AdminPage({
       setArtEditDraft(null);
       setFeedback(`Article « ${saved.title} » mis à jour.`);
     } catch (err) {
-      const errorObj = err instanceof Error ? err : new Error(String(err));
-      if (errorObj.message.startsWith('{')) {
-        onFatalError(errorObj);
-      } else {
-        setUploadError(errorObj.message);
-      }
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setArtBusy(false);
     }
@@ -761,13 +751,14 @@ export function AdminPage({
   const handleDeleteArticle = async (articleId: string) => {
     setArtBusy(true);
     setFeedback('');
+    setUploadError('');
     try {
       await deleteArticleFromFirestore(articleId);
       onArticlesUpdated(articles.filter((a) => a.id !== articleId));
       setConfirmDeleteArtId(null);
       setFeedback('Article supprimé.');
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setArtBusy(false);
     }
@@ -818,7 +809,7 @@ export function AdminPage({
         `Admin Simple « ${created.nom} » (${created.email}) créé dans la table users.`,
       );
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setAdminCreateBusy(false);
     }
@@ -828,13 +819,14 @@ export function AdminPage({
     if (!isSuperAdmin) return;
     setAdminCreateBusy(true);
     setFeedback('');
+    setUploadError('');
     try {
       await deleteAdminUserFromFirestore(uid);
       setStaffUsers((prev) => prev.filter((u) => u.uid !== uid));
       setConfirmDeleteAdminUid(null);
       setFeedback('Compte Admin supprimé de la base de données.');
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setAdminCreateBusy(false);
     }
@@ -843,11 +835,12 @@ export function AdminPage({
   // --- Super Admin Only: Orders & Settings ---
   const handleStatusChange = async (orderId: string, status: OrderStatus) => {
     if (!isSuperAdmin) return;
+    setUploadError('');
     try {
       await updateOrderStatusInFirestore(orderId, status);
       setFeedback(`Statut commande mis à jour : ${ORDER_STATUS_LABELS[status]}.`);
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     }
   };
 
@@ -855,11 +848,12 @@ export function AdminPage({
     if (!isSuperAdmin) return;
     setSeedingCatalog(true);
     setFeedback('');
+    setUploadError('');
     try {
       await seedCatalogToFirestore(products);
       setFeedback(`${products.length} produits synchronisés dans Firestore.`);
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setSeedingCatalog(false);
     }
@@ -870,12 +864,13 @@ export function AdminPage({
     if (!isSuperAdmin || !atelierSettings) return;
     setSavingSettings(true);
     setFeedback('');
+    setUploadError('');
     try {
       const saved = await saveAtelierSettingsInFirestore(atelierSettings);
       setAtelierSettings(saved);
       setFeedback('Paramètres de la Maison enregistrés.');
     } catch (err) {
-      onFatalError(err instanceof Error ? err : new Error(String(err)));
+      setUploadError(toFriendlyDatabaseErrorMessage(err));
     } finally {
       setSavingSettings(false);
     }
@@ -1271,12 +1266,50 @@ export function AdminPage({
               </div>
             )}
 
+            {staffLoadError && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg bg-[#8B3A2B]/10 border border-[#8B3A2B]/35 text-xs font-medium text-[#8B3A2B]"
+              >
+                <span>{staffLoadError}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffLoadError('');
+                      setStaffRetryTick((t) => t + 1);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#1A1410] text-[#FAF7F2] hover:bg-[#9E7B42] transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Réessayer</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStaffLoadError('')}
+                    aria-label="Fermer le message d’erreur"
+                    className="p-1 text-[#8B3A2B] hover:opacity-75 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {uploadError && (
               <div
                 role="alert"
-                className="px-4 py-3 rounded-lg bg-[#8B3A2B]/10 border border-[#8B3A2B]/35 text-xs font-medium text-[#8B3A2B]"
+                className="flex items-center justify-between gap-3 px-4 py-3 rounded-lg bg-[#8B3A2B]/10 border border-[#8B3A2B]/35 text-xs font-medium text-[#8B3A2B]"
               >
-                {uploadError}
+                <span>{uploadError}</span>
+                <button
+                  type="button"
+                  onClick={() => setUploadError('')}
+                  aria-label="Fermer le message d’erreur"
+                  className="p-1 text-[#8B3A2B] hover:opacity-75 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
 
@@ -1387,10 +1420,7 @@ export function AdminPage({
                                     const fallback =
                                       BAG_COLLECTION.find((b) => b.id === p.id)?.image ||
                                       '/assets/tallit/damagaram.jpeg';
-                                    if (e.currentTarget.dataset.fallbackApplied !== '1') {
-                                      e.currentTarget.dataset.fallbackApplied = '1';
-                                      e.currentTarget.src = fallback;
-                                    }
+                                    handleMediaImageError(e.currentTarget, p.image, fallback);
                                   }}
                                   className="w-9 h-9 rounded object-cover shrink-0 bg-[#E6DDD0]"
                                 />
@@ -1753,10 +1783,7 @@ export function AdminPage({
                                   const fallback =
                                     BAG_COLLECTION.find((b) => b.id === bag.id)?.image ||
                                     '/assets/tallit/damagaram.jpeg';
-                                  if (e.currentTarget.dataset.fallbackApplied !== '1') {
-                                    e.currentTarget.dataset.fallbackApplied = '1';
-                                    e.currentTarget.src = fallback;
-                                  }
+                                  handleMediaImageError(e.currentTarget, bag.image, fallback);
                                 }}
                                 className="w-16 h-16 rounded-md object-cover bg-[#EFE8DC] shrink-0"
                               />
@@ -1955,10 +1982,11 @@ export function AdminPage({
                                       const fallback =
                                         BAG_COLLECTION.find((b) => b.id === bag.id)?.image ||
                                         '/assets/tallit/damagaram.jpeg';
-                                      if (e.currentTarget.dataset.fallbackApplied !== '1') {
-                                        e.currentTarget.dataset.fallbackApplied = '1';
-                                        e.currentTarget.src = fallback;
-                                      }
+                                      handleMediaImageError(
+                                        e.currentTarget,
+                                        editDraft.image,
+                                        fallback,
+                                      );
                                     }}
                                     className="w-10 h-10 rounded-md object-cover bg-[#EFE8DC] border border-[#1A1410]/15 shrink-0"
                                   />
@@ -2394,6 +2422,13 @@ export function AdminPage({
                                     <img
                                       src={resolveMediaSrc(art.image)}
                                       alt={art.title}
+                                      onError={(e) =>
+                                        handleMediaImageError(
+                                          e.currentTarget,
+                                          art.image,
+                                          MAISON_PHOTO_URL,
+                                        )
+                                      }
                                       className="w-full aspect-[16/9] object-cover object-center"
                                     />
                                   </div>

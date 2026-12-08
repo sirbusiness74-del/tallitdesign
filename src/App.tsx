@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, RefreshCw, X } from 'lucide-react';
 import { BAG_COLLECTION, BagProduct, ColorwayOption } from './data/collections';
 import {
   auth,
@@ -19,6 +19,7 @@ import {
   ArticleRecord,
   fetchArticlesFromFirestore,
   fetchCatalogFromFirestore,
+  toFriendlyDatabaseErrorMessage,
 } from './services/firestoreShop';
 import { Navbar, PageTab } from './components/Navbar';
 import { Hero } from './components/Hero';
@@ -49,15 +50,6 @@ function getTabFromLocation(): PageTab {
   return VALID_TABS.includes(raw) ? raw : 'accueil';
 }
 
-function isTransientOfflineError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return (
-    msg.includes('the client is offline') ||
-    msg.includes('Could not reach Cloud Firestore backend') ||
-    msg.includes('Failed to get document because the client is offline')
-  );
-}
-
 export default function App() {
   const [activePage, setActivePage] = useState<PageTab>(() => getTabFromLocation());
   const [products, setProducts] = useState<BagProduct[]>(BAG_COLLECTION);
@@ -72,11 +64,35 @@ export default function App() {
   } | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [fatalError, setFatalError] = useState<Error | null>(null);
+  const [catalogLoadError, setCatalogLoadError] = useState<string | null>(null);
+  const [retryingCatalog, setRetryingCatalog] = useState(false);
 
-  if (fatalError) {
-    throw fatalError;
-  }
+  const loadCatalogAndArticles = useCallback(async () => {
+    setRetryingCatalog(true);
+    try {
+      const [productsRes, articlesRes] = await Promise.allSettled([
+        fetchCatalogFromFirestore(),
+        fetchArticlesFromFirestore(),
+      ]);
+
+      let nextError: string | null = null;
+      if (productsRes.status === 'fulfilled') {
+        setProducts(productsRes.value);
+      } else {
+        nextError = toFriendlyDatabaseErrorMessage(productsRes.reason);
+      }
+
+      if (articlesRes.status === 'fulfilled') {
+        setArticles(articlesRes.value);
+      } else if (!nextError) {
+        nextError = toFriendlyDatabaseErrorMessage(articlesRes.reason);
+      }
+
+      setCatalogLoadError(nextError);
+    } finally {
+      setRetryingCatalog(false);
+    }
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
@@ -87,9 +103,7 @@ export default function App() {
       }
       if (firebaseUser) {
         void syncUserProfile(firebaseUser).catch((err) => {
-          if (!isTransientOfflineError(err)) {
-            setFatalError(err instanceof Error ? err : new Error(String(err)));
-          }
+          console.warn('Synchronisation du profil utilisateur différée :', err);
         });
       }
     });
@@ -97,22 +111,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void Promise.all([fetchCatalogFromFirestore(), fetchArticlesFromFirestore()])
-      .then(([loadedProducts, loadedArticles]) => {
-        if (!active) return;
-        setProducts(loadedProducts);
-        setArticles(loadedArticles);
-      })
-      .catch((err) => {
-        if (active && !isTransientOfflineError(err)) {
-          setFatalError(err instanceof Error ? err : new Error(String(err)));
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void loadCatalogAndArticles();
+  }, [loadCatalogAndArticles]);
 
   useEffect(() => {
     const onLocationChange = () => {
@@ -155,10 +155,6 @@ export default function App() {
   const handleSignOut = useCallback(async () => {
     setRoleSession(null);
     await logoutFirebase();
-  }, []);
-
-  const handleFatalError = useCallback((err: Error) => {
-    setFatalError(err);
   }, []);
 
   const handleAddToCart = (bag: BagProduct, colorway: ColorwayOption) => {
@@ -231,6 +227,39 @@ export default function App() {
           </div>
         )}
 
+        {catalogLoadError && (
+          <div
+            role="status"
+            className="bg-[#EFE8DC] border-b border-[#9E7B42]/35 text-[#1A1410]"
+          >
+            <div className="max-w-[1200px] mx-auto px-6 md:px-10 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <p className="text-[#6B5E51]">
+                <strong className="font-semibold text-[#1A1410]">Mode hors connexion partiel :</strong>{' '}
+                {catalogLoadError}
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={retryingCatalog}
+                  onClick={() => void loadCatalogAndArticles()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium bg-[#1A1410] text-[#FAF7F2] rounded hover:bg-[#9E7B42] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${retryingCatalog ? 'animate-spin' : ''}`} />
+                  <span>{retryingCatalog ? 'Actualisation...' : 'Réessayer'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCatalogLoadError(null)}
+                  aria-label="Fermer l’avertissement"
+                  className="p-1 text-[#6B5E51] hover:text-[#1A1410] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <main className="flex-1">
           <AnimatePresence mode="wait">
             <motion.div
@@ -270,7 +299,6 @@ export default function App() {
                   onCatalogUpdated={setProducts}
                   onEnterBoutique={() => navigateTo('boutique')}
                   onOpenAdmin={() => navigateTo('admin')}
-                  onFatalError={handleFatalError}
                 />
               )}
               {activePage === 'admin' && (
@@ -286,7 +314,6 @@ export default function App() {
                   onCatalogUpdated={setProducts}
                   onArticlesUpdated={setArticles}
                   onEnterBoutique={() => navigateTo('boutique')}
-                  onFatalError={handleFatalError}
                 />
               )}
             </motion.div>
@@ -313,7 +340,6 @@ export default function App() {
           onClearCart={handleClearCart}
           onSignIn={handleSignIn}
           onOpenOrdersTab={() => navigateTo('commandes')}
-          onFatalError={handleFatalError}
         />
       </div>
     </MotionConfig>

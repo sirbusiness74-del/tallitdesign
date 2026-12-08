@@ -1,6 +1,6 @@
 import { FIVE_PILLARS, MAISON_PHOTO_URL } from '../data/collections';
 import type { ArticleRecord } from '../services/firestoreShop';
-import { resolveMediaSrc } from '../utils/imageUpload';
+import { handleMediaImageError, resolveMediaSrc } from '../utils/imageUpload';
 
 interface MaisonSectionProps {
   articles?: ArticleRecord[];
@@ -118,6 +118,9 @@ export function MaisonSection({ articles = [] }: MaisonSectionProps) {
                       <img
                         src={resolveMediaSrc(article.image)}
                         alt={article.title}
+                        onError={(e) =>
+                          handleMediaImageError(e.currentTarget, article.image, MAISON_PHOTO_URL)
+                        }
                         className="w-full aspect-[16/10] object-cover object-center"
                       />
                     </div>

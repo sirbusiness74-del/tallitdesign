@@ -18,7 +18,10 @@ import {
   buildWhatsappOrderUrl,
   formatFcfa,
 } from '../data/collections';
-import { createOrderWithItems } from '../services/firestoreShop';
+import {
+  createOrderWithItems,
+  toFriendlyDatabaseErrorMessage,
+} from '../services/firestoreShop';
 import { BagSilhouetteIcon } from './BagSilhouetteIcon';
 
 export interface CartItem {
@@ -39,7 +42,6 @@ interface CartDrawerProps {
   onClearCart: () => void;
   onSignIn: () => Promise<void>;
   onOpenOrdersTab: () => void;
-  onFatalError: (err: Error) => void;
 }
 
 interface OrderConfirmation {
@@ -61,7 +63,6 @@ export function CartDrawer({
   onClearCart,
   onSignIn,
   onOpenOrdersTab,
-  onFatalError,
 }: CartDrawerProps) {
   const [step, setStep] = useState<'bag' | 'checkout' | 'confirmed'>('bag');
   const [fullName, setFullName] = useState('');
@@ -178,7 +179,7 @@ export function CartDrawer({
       onClearCart();
       setStep('confirmed');
     } catch (error) {
-      onFatalError(error instanceof Error ? error : new Error(String(error)));
+      setFormError(toFriendlyDatabaseErrorMessage(error));
     } finally {
       setSubmitting(false);
     }

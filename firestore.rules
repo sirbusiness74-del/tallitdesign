@@ -50,7 +50,8 @@ service cloud.firestore {
 
     function isSuperAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'mahamadousiradji7496@gmail.com' ||
+        (request.auth.token.email is string &&
+          request.auth.token.email.lower() == 'mahamadousiradji7496@gmail.com') ||
         hasStaffRole('super_admin')
       );
     }

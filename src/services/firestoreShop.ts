@@ -137,6 +137,68 @@ function toMillis(value: unknown): number {
   return Date.now();
 }
 
+export function isTransientFirestoreError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+  return (
+    lower.includes('the client is offline') ||
+    lower.includes('could not reach cloud firestore backend') ||
+    lower.includes('failed to get document because the client is offline') ||
+    lower.includes('unavailable') ||
+    lower.includes('deadline-exceeded') ||
+    lower.includes('aborted') ||
+    lower.includes('network-request-failed') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('timeout')
+  );
+}
+
+export function toFriendlyDatabaseErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  let detail = raw;
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (typeof parsed.error === 'string' && parsed.error.trim()) {
+        detail = parsed.error;
+      }
+    } catch {
+      // Keep raw string
+    }
+  }
+  const lower = detail.toLowerCase();
+  if (lower.includes('quota exceeded') || lower.includes('free daily') || lower.includes('resource-exhausted')) {
+    return 'La limite quotidienne temporaire de la base de données est atteinte. Veuillez réessayer dans quelques instants.';
+  }
+  if (lower.includes('permission') || lower.includes('insufficient permissions')) {
+    return 'Permissions insuffisantes pour cette action. Vérifiez que vous êtes connecté avec le compte Google autorisé.';
+  }
+  if (isTransientFirestoreError(detail)) {
+    return 'Connexion momentanément instable avec la base de données. Veuillez réessayer.';
+  }
+  if (lower.includes('unauthenticated') || lower.includes('connexion google')) {
+    return 'Veuillez vous connecter avec Google puis réessayer.';
+  }
+  return detail || 'Une opération avec la base de données a échoué. Veuillez réessayer.';
+}
+
+async function withFirestoreRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (!isTransientFirestoreError(err) || attempt === maxAttempts) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 450 * attempt));
+    }
+  }
+  throw lastError;
+}
+
 const REMOVED_OR_MERGED_IDS = new Set([
   'arewa',
   'belbedji',
@@ -262,10 +324,12 @@ function buildCustomProductFromDoc(id: string, data: Record<string, unknown>): B
 export async function fetchCatalogFromFirestore(): Promise<BagProduct[]> {
   const productsPath = 'products';
   try {
-    const [snap, catalogStateSnap] = await Promise.all([
-      getDocs(query(collection(db, productsPath), limit(50))),
-      getDoc(doc(db, 'settings', 'catalog_state')).catch(() => null),
-    ]);
+    const [snap, catalogStateSnap] = await withFirestoreRetry(() =>
+      Promise.all([
+        getDocs(query(collection(db, productsPath), limit(50))),
+        getDoc(doc(db, 'settings', 'catalog_state')).catch(() => null),
+      ]),
+    );
 
     const deletedBuiltInIds = new Set<string>();
     if (catalogStateSnap && catalogStateSnap.exists()) {
@@ -513,7 +577,7 @@ export async function deleteProductFromFirestore(productId: string): Promise<voi
 export async function fetchArticlesFromFirestore(): Promise<ArticleRecord[]> {
   const path = 'articles';
   try {
-    const snap = await getDocs(query(collection(db, path), limit(30)));
+    const snap = await withFirestoreRetry(() => getDocs(query(collection(db, path), limit(30))));
     const list: ArticleRecord[] = [];
     snap.forEach((d) => {
       const data = d.data();
@@ -670,7 +734,7 @@ export async function fetchAdminUsersFromFirestore(): Promise<StaffUserRecord[]>
       where('role', 'in', ['super_admin', 'admin']),
       limit(50),
     );
-    const snap = await getDocs(q);
+    const snap = await withFirestoreRetry(() => getDocs(q));
     const list: StaffUserRecord[] = [];
     snap.forEach((d) => {
       const data = d.data();
@@ -749,7 +813,7 @@ export async function fetchAtelierSettingsFromFirestore(): Promise<AtelierSettin
     ordersEnabled: true,
   };
   try {
-    const snap = await getDoc(doc(db, 'settings', 'atelier'));
+    const snap = await withFirestoreRetry(() => getDoc(doc(db, 'settings', 'atelier')));
     if (!snap.exists()) return fallback;
     const data = snap.data();
     return {

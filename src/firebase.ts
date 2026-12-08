@@ -84,7 +84,7 @@ export function handleFirestoreError(
 
 async function testConnection(): Promise<void> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(db, 'settings', 'catalog_state'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
@@ -157,10 +157,11 @@ export async function syncUserProfile(user: User): Promise<void> {
       : null;
 
   if (
-    prev.displayName === cleanName &&
-    prev.nom === cleanName &&
-    prev.email === cleanEmail &&
-    existingRole !== null
+    (existingRole !== null && existingRole !== 'client' && !isRootAdmin) ||
+    (prev.displayName === cleanName &&
+      prev.nom === cleanName &&
+      prev.email === cleanEmail &&
+      existingRole !== null)
   ) {
     return;
   }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { Eye, Plus, Check } from 'lucide-react';
 import { BAG_COLLECTION, BagProduct, ColorwayOption, formatFcfa } from '../data/collections';
-import { resolveMediaSrc } from '../utils/imageUpload';
+import { handleMediaImageError, resolveMediaSrc } from '../utils/imageUpload';
 
 interface InteractiveBagCardProps {
   bag: BagProduct;
@@ -133,19 +133,10 @@ export function InteractiveBagCard({
             src={resolveMediaSrc(selectedColor.image || bag.image)}
             alt={`${bag.imageAlt} — ${selectedColor.name}`}
             onError={(e) => {
-              const img = e.currentTarget;
-              const stage = img.dataset.fallbackStage || '';
-              if (stage === '' && bag.image && bag.image !== selectedColor.image) {
-                img.dataset.fallbackStage = 'bag';
-                img.src = resolveMediaSrc(bag.image);
-                return;
-              }
-              if (stage !== 'builtin') {
-                img.dataset.fallbackStage = 'builtin';
-                img.src =
-                  BAG_COLLECTION.find((b) => b.id === bag.id)?.image ||
-                  '/assets/tallit/damagaram.jpeg';
-              }
+              const fallback =
+                BAG_COLLECTION.find((b) => b.id === bag.id)?.image ||
+                '/assets/tallit/damagaram.jpeg';
+              handleMediaImageError(e.currentTarget, selectedColor.image || bag.image, fallback);
             }}
             style={{ filter: selectedColor.image && selectedColor.image !== bag.image ? 'none' : selectedColor.filterCss }}
             className={`w-full h-full ${imgFitClass} transition-[filter] duration-300`}
